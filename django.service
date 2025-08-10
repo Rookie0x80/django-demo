@@ -1,0 +1,22 @@
+[Unit]
+Description=Django Analytics Demo Application
+After=network.target
+
+[Service]
+Type=simple
+User=rookie
+Group=rookie
+WorkingDirectory=/home/rookie/django
+ExecStart=/home/rookie/django/start.sh
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=django-app
+
+# Environment variables (if needed)
+# Environment=DJANGO_SETTINGS_MODULE=analytics_demo.settings
+# Environment=PYTHONPATH=/home/rookie/django
+
+[Install]
+WantedBy=multi-user.target

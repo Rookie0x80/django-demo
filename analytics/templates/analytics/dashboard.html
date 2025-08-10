@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>数据分析仪表板 - Django演示项目</title>
+    
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Font Awesome -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    
+    <style>
+        .dashboard-card {
+            border: none;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            transition: transform 0.2s;
+        }
+        .dashboard-card:hover {
+            transform: translateY(-2px);
+        }
+        .metric-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .metric-card.revenue {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+        }
+        .metric-card.orders {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .metric-card.customers {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        }
+        .metric-card.products {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        }
+        .chart-container {
+            position: relative;
+            height: 400px;
+        }
+        .sidebar {
+            background: #2c3e50;
+            min-height: 100vh;
+            flex: 1;
+        }
+        .sidebar .nav-link {
+            color: #ecf0f1;
+            padding: 15px 20px;
+            border-radius: 5px;
+            margin: 5px 10px;
+            font-size: 14px;
+        }
+        .sidebar .nav-link:hover {
+            background: #34495e;
+            color: white;
+        }
+        .sidebar .nav-link.active {
+            background: #3498db;
+            color: white;
+        }
+        .main-content {
+            background: #f8f9fa;
+            min-height: 100vh;
+        }
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+        
+        /* 移动端适配 */
+        @media (max-width: 768px) {
+            .sidebar {
+                position: fixed;
+                top: 0;
+                left: -100%;
+                width: 280px;
+                height: 100vh;
+                z-index: 1050;
+                transition: left 0.3s ease;
+                overflow-y: auto;
+                flex: none;
+            }
+            
+            .sidebar.show {
+                left: 0;
+            }
+            
+            .sidebar-overlay {
+                display: none;
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: rgba(0,0,0,0.5);
+                z-index: 1040;
+            }
+            
+            .sidebar-overlay.show {
+                display: block;
+            }
+            
+            .main-content {
+                margin-left: 0 !important;
+                padding: 10px !important;
+            }
+            
+            .mobile-header {
+                display: block;
+                background: #2c3e50;
+                color: white;
+                padding: 15px;
+                margin: -10px -10px 20px -10px;
+            }
+            
+            .mobile-menu-btn {
+                background: none;
+                border: none;
+                color: white;
+                font-size: 18px;
+                margin-right: 15px;
+            }
+            
+            .chart-container {
+                height: 300px;
+            }
+            
+            .metric-card .h4 {
+                font-size: 1.5rem;
+            }
+            
+            .metric-card .small {
+                font-size: 0.875rem;
+            }
+            
+            .table-responsive {
+                font-size: 0.875rem;
+            }
+            
+            .btn {
+                padding: 8px 12px;
+                font-size: 0.875rem;
+            }
+        }
+        
+        @media (min-width: 769px) {
+            .mobile-header {
+                display: none;
+            }
+            
+            .sidebar {
+                position: static;
+            }
+            
+            .col-md-2 {
+                display: flex !important;
+            }
+        }
+        
+        /* 超小屏幕优化 */
+        @media (max-width: 576px) {
+            .metric-card .h4 {
+                font-size: 1.25rem;
+            }
+            
+            .metric-card .small {
+                font-size: 0.75rem;
+            }
+            
+            .chart-container {
+                height: 250px;
+            }
+            
+            .dashboard-card {
+                margin-bottom: 15px;
+            }
+            
+            .btn-group .btn {
+                padding: 6px 8px;
+                font-size: 0.75rem;
+            }
+            
+            .card-header h5 {
+                font-size: 1rem;
+            }
+            
+            .loading {
+                font-size: 0.875rem;
+            }
+        }
+        
+        /* 触摸优化 */
+        @media (pointer: coarse) {
+            .nav-link {
+                min-height: 48px;
+                display: flex;
+                align-items: center;
+            }
+            
+            .btn {
+                min-height: 44px;
+            }
+            
+            .mobile-menu-btn {
+                min-height: 44px;
+                min-width: 44px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 侧边栏遮罩层（移动端） -->
+    <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+    
+    <div class="container-fluid">
+        <div class="row min-vh-100">
+            <!-- 侧边栏 -->
+            <div class="col-md-2 px-0 d-flex">
+                <div class="sidebar" id="sidebar">
+                    <div class="p-3">
+                        <h4 class="text-light">
+                            <i class="fas fa-chart-line me-2"></i>
+                            <span class="d-none d-md-inline">Analytics Demo</span>
+                            <span class="d-md-none">Analytics</span>
+                        </h4>
+                    </div>
+                    <nav class="nav flex-column">
+                        <a class="nav-link active" href="#overview" onclick="showSection('overview')">
+                            <i class="fas fa-tachometer-alt me-2"></i>概览
+                        </a>
+                        <a class="nav-link" href="#sales" onclick="showSection('sales')">
+                            <i class="fas fa-chart-bar me-2"></i>销售分析
+                        </a>
+                        <a class="nav-link" href="#customers" onclick="showSection('customers')">
+                            <i class="fas fa-users me-2"></i>客户分析
+                        </a>
+                        <a class="nav-link" href="#products" onclick="showSection('products')">
+                            <i class="fas fa-box me-2"></i>产品分析
+                        </a>
+                        <a class="nav-link" href="#geographic" onclick="showSection('geographic')">
+                            <i class="fas fa-map-marker-alt me-2"></i>地理分析
+                        </a>
+                        <a class="nav-link" href="/admin" target="_blank">
+                            <i class="fas fa-cog me-2"></i>管理后台
+                        </a>
+                    </nav>
+                </div>
+            </div>
+            
+            <!-- 主内容区 -->
+            <div class="col-md-10">
+                <div class="main-content p-4">
+                    <!-- 移动端顶部导航 -->
+                    <div class="mobile-header">
+                        <button class="mobile-menu-btn" onclick="toggleSidebar()">
+                            <i class="fas fa-bars"></i>
+                        </button>
+                        <span class="fw-bold">数据分析仪表板</span>
+                    </div>
+                    <!-- 概览部分 -->
+                    <div id="overview" class="section">
+                        <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-4">
+                            <h2 class="mb-3 mb-md-0">数据概览</h2>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button class="btn btn-primary" onclick="refreshData()">
+                                    <i class="fas fa-sync-alt me-1"></i>
+                                    <span class="d-none d-sm-inline">刷新数据</span>
+                                    <span class="d-sm-none">刷新</span>
+                                </button>
+                                <button class="btn btn-success" onclick="exportData('sales')">
+                                    <i class="fas fa-download me-1"></i>
+                                    <span class="d-none d-sm-inline">导出数据</span>
+                                    <span class="d-sm-none">导出</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- 指标卡片 -->
+                        <div class="row mb-4">
+                            <div class="col-xl-3 col-md-6 mb-4">
+                                <div class="card dashboard-card metric-card revenue">
+                                    <div class="card-body">
+                                        <div class="d-flex align-items-center">
+                                            <div class="me-3">
+                                                <i class="fas fa-dollar-sign fa-2x"></i>
+                                            </div>
+                                            <div>
+                                                <div class="h4 mb-0" id="total-revenue">¥{{ total_revenue|floatformat:2 }}</div>
+                                                <div class="small">总收入</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="col-xl-3 col-md-6 mb-4">
+                                <div class="card dashboard-card metric-card orders">
+                                    <div class="card-body">
+                                        <div class="d-flex align-items-center">
+                                            <div class="me-3">
+                                                <i class="fas fa-shopping-cart fa-2x"></i>
+                                            </div>
+                                            <div>
+                                                <div class="h4 mb-0" id="total-orders">{{ total_orders }}</div>
+                                                <div class="small">总订单数</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="col-xl-3 col-md-6 mb-4">
+                                <div class="card dashboard-card metric-card customers">
+                                    <div class="card-body">
+                                        <div class="d-flex align-items-center">
+                                            <div class="me-3">
+                                                <i class="fas fa-users fa-2x"></i>
+                                            </div>
+                                            <div>
+                                                <div class="h4 mb-0" id="total-customers">{{ total_customers }}</div>
+                                                <div class="small">总客户数</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="col-xl-3 col-md-6 mb-4">
+                                <div class="card dashboard-card metric-card products">
+                                    <div class="card-body">
+                                        <div class="d-flex align-items-center">
+                                            <div class="me-3">
+                                                <i class="fas fa-box fa-2x"></i>
+                                            </div>
+                                            <div>
+                                                <div class="h4 mb-0" id="total-products">{{ total_products }}</div>
+                                                <div class="small">总产品数</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 图表区域 -->
+                        <div class="row">
+                            <div class="col-lg-8 col-md-12 mb-4">
+                                <div class="card dashboard-card">
+                                    <div class="card-header">
+                                        <h5 class="mb-0">
+                                            <i class="fas fa-chart-line me-2"></i>收入趋势
+                                        </h5>
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="chart-container">
+                                            <canvas id="revenueChart"></canvas>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="col-lg-4 col-md-12 mb-4">
+                                <div class="card dashboard-card">
+                                    <div class="card-header">
+                                        <h5 class="mb-0">
+                                            <i class="fas fa-chart-pie me-2"></i>分类占比
+                                        </h5>
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="chart-container">
+                                            <canvas id="categoryChart"></canvas>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 销售分析部分 -->
+                    <div id="sales" class="section" style="display: none;">
+                        <h2>销售分析</h2>
+                        <div class="loading">
+                            <div class="spinner-border" role="status">
+                                <span class="visually-hidden">加载中...</span>
+                            </div>
+                        </div>
+                        <div id="sales-content"></div>
+                    </div>
+                    
+                    <!-- 客户分析部分 -->
+                    <div id="customers" class="section" style="display: none;">
+                        <h2>客户分析</h2>
+                        <div class="loading">
+                            <div class="spinner-border" role="status">
+                                <span class="visually-hidden">加载中...</span>
+                            </div>
+                        </div>
+                        <div id="customers-content"></div>
+                    </div>
+                    
+                    <!-- 产品分析部分 -->
+                    <div id="products" class="section" style="display: none;">
+                        <h2>产品分析</h2>
+                        <div class="loading">
+                            <div class="spinner-border" role="status">
+                                <span class="visually-hidden">加载中...</span>
+                            </div>
+                        </div>
+                        <div id="products-content"></div>
+                    </div>
+                    
+                    <!-- 地理分析部分 -->
+                    <div id="geographic" class="section" style="display: none;">
+                        <h2>地理分析</h2>
+                        <div class="loading">
+                            <div class="spinner-border" role="status">
+                                <span class="visually-hidden">加载中...</span>
+                            </div>
+                        </div>
+                        <div id="geographic-content"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <script>
+        // 全局变量
+        let revenueChart, categoryChart;
+        
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeCharts();
+            loadAnalyticsData();
+        });
+        
+        // 监听窗口大小变化，重新调整图表
+        window.addEventListener('resize', function() {
+            if (revenueChart) {
+                revenueChart.resize();
+            }
+            if (categoryChart) {
+                categoryChart.resize();
+            }
+            
+            // 如果在移动端显示了侧边栏，窗口变大时自动隐藏
+            if (window.innerWidth > 768) {
+                const sidebar = document.getElementById('sidebar');
+                const overlay = document.getElementById('sidebarOverlay');
+                sidebar.classList.remove('show');
+                overlay.classList.remove('show');
+            }
+        });
+        
+        // 切换移动端侧边栏
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('sidebarOverlay');
+            
+            sidebar.classList.toggle('show');
+            overlay.classList.toggle('show');
+        }
+        
+        // 显示指定部分
+        function showSection(sectionId) {
+            // 隐藏所有部分
+            document.querySelectorAll('.section').forEach(section => {
+                section.style.display = 'none';
+            });
+            
+            // 显示指定部分
+            document.getElementById(sectionId).style.display = 'block';
+            
+            // 更新导航状态
+            document.querySelectorAll('.nav-link').forEach(link => {
+                link.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            
+            // 在移动端点击导航后关闭侧边栏
+            if (window.innerWidth <= 768) {
+                toggleSidebar();
+            }
+            
+            // 根据部分加载对应数据
+            if (sectionId !== 'overview') {
+                loadSectionData(sectionId);
+            }
+        }
+        
+        // 初始化图表
+        function initializeCharts() {
+            // 收入趋势图表
+            const revenueCtx = document.getElementById('revenueChart').getContext('2d');
+            revenueChart = new Chart(revenueCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: '收入',
+                        data: [],
+                        borderColor: 'rgb(75, 192, 192)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.1)',
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: window.innerWidth > 576,
+                            position: window.innerWidth > 768 ? 'top' : 'bottom'
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: {
+                                maxRotation: window.innerWidth > 768 ? 0 : 45,
+                                font: {
+                                    size: window.innerWidth > 576 ? 12 : 10
+                                }
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                callback: function(value) {
+                                    return '¥' + value.toLocaleString();
+                                },
+                                font: {
+                                    size: window.innerWidth > 576 ? 12 : 10
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            
+            // 分类饼图
+            const categoryCtx = document.getElementById('categoryChart').getContext('2d');
+            categoryChart = new Chart(categoryCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        data: [],
+                        backgroundColor: [
+                            '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0',
+                            '#9966FF', '#FF9F40', '#FF6384', '#36A2EB'
+                        ]
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: window.innerWidth > 768 ? 'right' : 'bottom',
+                            labels: {
+                                font: {
+                                    size: window.innerWidth > 576 ? 12 : 10
+                                },
+                                boxWidth: window.innerWidth > 576 ? 15 : 12
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // 加载分析数据
+        async function loadAnalyticsData() {
+            try {
+                // 加载销售趋势数据
+                const salesResponse = await fetch('/api/analytics/sales/?days=30');
+                const salesData = await salesResponse.json();
+                
+                // 更新收入图表
+                const labels = salesData.map(item => item.period);
+                const revenues = salesData.map(item => parseFloat(item.total_revenue));
+                
+                revenueChart.data.labels = labels;
+                revenueChart.data.datasets[0].data = revenues;
+                revenueChart.update();
+                
+                // 加载分类数据
+                const categoryResponse = await fetch('/api/analytics/categories/');
+                const categoryData = await categoryResponse.json();
+                
+                // 更新分类图表
+                const categoryLabels = categoryData.map(item => item.category_name);
+                const categoryRevenues = categoryData.map(item => parseFloat(item.total_revenue));
+                
+                categoryChart.data.labels = categoryLabels;
+                categoryChart.data.datasets[0].data = categoryRevenues;
+                categoryChart.update();
+                
+            } catch (error) {
+                console.error('加载数据失败:', error);
+            }
+        }
+        
+        // 加载特定部分数据
+        async function loadSectionData(sectionId) {
+            const section = document.getElementById(sectionId);
+            const loading = section.querySelector('.loading');
+            const content = section.querySelector(`#${sectionId}-content`);
+            
+            loading.style.display = 'block';
+            content.innerHTML = '';
+            
+            try {
+                let response;
+                switch (sectionId) {
+                    case 'sales':
+                        response = await fetch('/api/analytics/sales/?days=30');
+                        break;
+                    case 'customers':
+                        response = await fetch('/api/analytics/customers/');
+                        break;
+                    case 'products':
+                        response = await fetch('/api/analytics/products/');
+                        break;
+                    case 'geographic':
+                        response = await fetch('/api/analytics/geographic/');
+                        break;
+                }
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+                
+                const data = await response.json();
+                console.log(`${sectionId} data:`, data); // 调试日志
+                content.innerHTML = renderSectionContent(sectionId, data);
+                
+            } catch (error) {
+                console.error(`${sectionId} 加载错误:`, error);
+                content.innerHTML = `<div class="alert alert-danger">加载数据失败: ${error.message}</div>`;
+            } finally {
+                loading.style.display = 'none';
+            }
+        }
+        
+        // 渲染部分内容
+        function renderSectionContent(sectionId, data) {
+            switch (sectionId) {
+                case 'sales':
+                    return renderSalesContent(data);
+                case 'customers':
+                    return renderCustomersContent(data);
+                case 'products':
+                    return renderProductsContent(data);
+                case 'geographic':
+                    return renderGeographicContent(data);
+                default:
+                    return '<p>暂无数据</p>';
+            }
+        }
+        
+        // 渲染销售内容
+        function renderSalesContent(data) {
+            console.log('Sales data received:', data);
+            let html = '<div class="row">';
+            data.forEach((item, index) => {
+                console.log('Processing item:', item, 'growth_rate type:', typeof item.growth_rate, 'value:', item.growth_rate);
+                const growthRate = parseFloat(item.growth_rate || 0);
+                const growthClass = growthRate > 0 ? 'text-success' : 'text-danger';
+                const growthIcon = growthRate > 0 ? 'fa-arrow-up' : 'fa-arrow-down';
+                
+                html += `
+                    <div class="col-md-4 mb-3">
+                        <div class="card dashboard-card">
+                            <div class="card-body">
+                                <h6>${item.period}</h6>
+                                <p class="h4">¥${parseFloat(item.total_revenue || 0).toLocaleString()}</p>
+                                <p class="mb-0">
+                                    订单数: ${item.total_orders || 0} 
+                                    ${item.growth_rate !== null && item.growth_rate !== undefined ? `<span class="${growthClass}">
+                                        <i class="fas ${growthIcon}"></i> ${growthRate.toFixed(1)}%
+                                    </span>` : ''}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+            html += '</div>';
+            return html;
+        }
+        
+        // 渲染客户内容
+        function renderCustomersContent(data) {
+            return `
+                <div class="row">
+                    <div class="col-md-3 mb-3">
+                        <div class="card dashboard-card text-center">
+                            <div class="card-body">
+                                <h3>${data.total_customers || 0}</h3>
+                                <p>总客户数</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div class="card dashboard-card text-center">
+                            <div class="card-body">
+                                <h3>${data.new_customers || 0}</h3>
+                                <p>新客户</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div class="card dashboard-card text-center">
+                            <div class="card-body">
+                                <h3>${parseFloat(data.customer_retention_rate || 0).toFixed(1)}%</h3>
+                                <p>留存率</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div class="card dashboard-card text-center">
+                            <div class="card-body">
+                                <h3>¥${parseFloat(data.avg_customer_lifetime_value || 0).toFixed(0)}</h3>
+                                <p>平均客户价值</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+        
+        // 渲染产品内容
+        function renderProductsContent(data) {
+            let html = '<div class="table-responsive"><table class="table table-striped table-sm"><thead class="table-dark"><tr><th>产品名称</th><th class="d-none d-sm-table-cell">分类</th><th>销量</th><th class="d-none d-md-table-cell">收入</th><th class="d-none d-lg-table-cell">利润率</th></tr></thead><tbody>';
+            data.forEach(item => {
+                html += `
+                    <tr>
+                        <td>${item.product_name}</td>
+                        <td class="d-none d-sm-table-cell">${item.category}</td>
+                        <td>${item.total_sold}</td>
+                        <td class="d-none d-md-table-cell">¥${parseFloat(item.revenue).toLocaleString()}</td>
+                        <td class="d-none d-lg-table-cell">${item.profit_margin}%</td>
+                    </tr>
+                `;
+            });
+            html += '</tbody></table></div>';
+            return html;
+        }
+        
+        // 渲染地理内容
+        function renderGeographicContent(data) {
+            let html = '<div class="table-responsive"><table class="table table-striped table-sm"><thead class="table-dark"><tr><th>城市</th><th class="d-none d-sm-table-cell">客户数</th><th>总收入</th><th class="d-none d-md-table-cell">平均订单价值</th></tr></thead><tbody>';
+            data.forEach(item => {
+                html += `
+                    <tr>
+                        <td>${item.city}</td>
+                        <td class="d-none d-sm-table-cell">${item.customer_count}</td>
+                        <td>¥${parseFloat(item.total_revenue || 0).toLocaleString()}</td>
+                        <td class="d-none d-md-table-cell">¥${parseFloat(item.average_order_value || 0).toFixed(2)}</td>
+                    </tr>
+                `;
+            });
+            html += '</tbody></table></div>';
+            return html;
+        }
+        
+        // 刷新数据
+        function refreshData() {
+            location.reload();
+        }
+        
+        // 导出数据
+        function exportData(type) {
+            window.alert('尚未实现');
+            // window.open(`/api/export/?type=${type}&format=csv`, '_blank');
+        }
+    </script>
+</body>
+</html>
